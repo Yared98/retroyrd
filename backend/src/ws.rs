@@ -13,7 +13,7 @@ use tracing::{error, info, warn};
 use crate::{
     db::chrono_or_now,
     fsm::FsmGuard,
-    models::{ActionItem, BoardPhase, BoardStateSnapshot, Card, WsMessage},
+    models::{hide_vote_counts_during_voting, ActionItem, BoardPhase, BoardStateSnapshot, Card, WsMessage},
     state::AppState,
 };
 
@@ -264,6 +264,8 @@ pub fn build_snapshot(
             }
         }
     }
+
+    hide_vote_counts_during_voting(board.phase, &mut cards);
 
     Ok(BoardStateSnapshot {
         board,
@@ -558,9 +560,12 @@ pub async fn broadcast_sync_to_room(
         _ => return,
     };
     let columns = state.db.get_columns(board_id).unwrap_or_default();
-    let cards = state.db.get_cards(board_id).unwrap_or_default();
+    let mut cards = state.db.get_cards(board_id).unwrap_or_default();
     let action_items = state.db.get_action_items(board_id).unwrap_or_default();
     let safety_summary = state.db.get_safety_summary(board_id).ok();
+
+    // O payload é o mesmo para toda a sala: na VOTING ninguém recebe os totais.
+    hide_vote_counts_during_voting(board.phase, &mut cards);
 
     let msg = WsMessage {
         msg_type: "ROOM_STATE_UPDATED".to_string(),

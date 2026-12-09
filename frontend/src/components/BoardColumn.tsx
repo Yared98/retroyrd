@@ -253,6 +253,7 @@ export const BoardColumn: React.FC<BoardColumnProps> = ({
             const hasVoted = userVotedCardIds.includes(card.id);
             const canEdit = sessionHash ? card.author_session_hash === sessionHash : false;
             const childCards = (allCards || cards).filter((c) => c.parent_card_id === card.id);
+            const myClusterVotes = [card, ...childCards].filter((c) => userVotedCardIds.includes(c.id)).length;
 
             return (
               <RetroCardItem
@@ -261,6 +262,7 @@ export const BoardColumn: React.FC<BoardColumnProps> = ({
                 childCards={childCards}
                 phase={phase}
                 hasVoted={hasVoted}
+                myClusterVotes={myClusterVotes}
                 canEdit={canEdit}
                 sessionHash={sessionHash}
                 isVoteLimitReached={isVoteLimitReached}

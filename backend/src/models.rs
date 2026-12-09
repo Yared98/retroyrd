@@ -105,6 +105,54 @@ pub struct Card {
     pub created_at: i64,
 }
 
+/// Durante a fase VOTING o total de votos por card fica oculto para todos:
+/// cada participante só conhece os próprios votos (user_voted_card_ids).
+/// Os totais voltam a ser enviados quando a fase avança.
+pub fn hide_vote_counts_during_voting(phase: BoardPhase, cards: &mut [Card]) {
+    if phase == BoardPhase::Voting {
+        for card in cards {
+            card.vote_count = 0;
+        }
+    }
+}
+
+#[cfg(test)]
+mod hide_votes_tests {
+    use super::*;
+
+    fn card_with_votes(votes: i32) -> Card {
+        Card {
+            id: "c1".into(),
+            column_id: "col".into(),
+            board_id: "b".into(),
+            content: "x".into(),
+            author_session_hash: "h".into(),
+            parent_card_id: None,
+            is_masked: false,
+            is_ai_generated: false,
+            vote_count: votes,
+            reactions: vec![],
+            created_at: 0,
+        }
+    }
+
+    #[test]
+    fn zera_totais_na_votacao() {
+        let mut cards = vec![card_with_votes(3), card_with_votes(1)];
+        hide_vote_counts_during_voting(BoardPhase::Voting, &mut cards);
+        assert!(cards.iter().all(|c| c.vote_count == 0));
+    }
+
+    #[test]
+    fn mantem_totais_fora_da_votacao() {
+        for phase in [BoardPhase::Grouping, BoardPhase::ActionItems, BoardPhase::Archived] {
+            let mut cards = vec![card_with_votes(3)];
+            hide_vote_counts_during_voting(phase, &mut cards);
+            assert_eq!(cards[0].vote_count, 3);
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ActionItem {
     pub id: String,

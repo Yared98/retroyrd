@@ -13,7 +13,7 @@ import { getSafetyAssessment } from './utils/safety';
 import { initAnalytics, trackPageView, trackEvent } from './utils/analytics';
 import { consumeTokenFromUrl, getStoredFacilitatorToken, storeFacilitatorToken } from './utils/facilitatorToken';
 import { Search, User, Sparkles, Star, X, ShieldCheck } from 'lucide-react';
-import type { BoardPhase } from './types';
+import type { BoardPhase, Card } from './types';
 import { useTranslation, Trans } from 'react-i18next';
 
 export function App() {
@@ -216,11 +216,16 @@ export function App() {
       const aiCardIds = new Set(list.filter((c) => c.is_ai_generated).map((c) => c.id));
       list = list.filter((c) => aiCardIds.has(c.id) || (c.parent_card_id && aiCardIds.has(c.parent_card_id)));
     } else if (filterType === 'VOTED') {
+      // Na VOTING os totais vêm zerados do servidor: o filtro usa os votos do próprio usuário.
+      const hasVotes = (card?: Card) =>
+        !!card &&
+        (snapshot.board.phase === 'VOTING'
+          ? snapshot.user_voted_card_ids.includes(card.id)
+          : card.vote_count > 0);
       list = list.filter(
         (c) =>
-          c.vote_count > 0 ||
-          (c.parent_card_id &&
-            (snapshot.cards.find((p) => p.id === c.parent_card_id)?.vote_count || 0) > 0)
+          hasVotes(c) ||
+          (c.parent_card_id && hasVotes(snapshot.cards.find((p) => p.id === c.parent_card_id)))
       );
     }
 

@@ -22,6 +22,8 @@ interface RetroCardItemProps {
   childCards?: Card[];
   phase: BoardPhase;
   hasVoted: boolean;
+  /** Votos do próprio usuário neste card e nos agrupados nele (exibidos durante a VOTING). */
+  myClusterVotes?: number;
   canEdit: boolean;
   sessionHash?: string;
   isVoteLimitReached?: boolean;
@@ -40,6 +42,7 @@ export const RetroCardItem: React.FC<RetroCardItemProps> = ({
   childCards = [],
   phase,
   hasVoted,
+  myClusterVotes,
   canEdit,
   sessionHash,
   isVoteLimitReached = false,
@@ -180,7 +183,10 @@ export const RetroCardItem: React.FC<RetroCardItemProps> = ({
     }
   };
 
-  const totalClusterVotes = card.vote_count + childCards.reduce((sum, c) => sum + c.vote_count, 0);
+  // Na VOTING o servidor não envia os totais: mostra só os votos do próprio usuário.
+  const displayedVotes = phase === 'VOTING'
+    ? (myClusterVotes ?? (hasVoted ? 1 : 0))
+    : card.vote_count + childCards.reduce((sum, c) => sum + c.vote_count, 0);
 
   return (
     <div
@@ -593,7 +599,7 @@ export const RetroCardItem: React.FC<RetroCardItemProps> = ({
             }}
           >
             <ThumbsUp size={12} fill={hasVoted ? "currentColor" : "none"} />
-            <span>{totalClusterVotes}</span>
+            <span>{displayedVotes}</span>
           </button>
         )}
       </div>
