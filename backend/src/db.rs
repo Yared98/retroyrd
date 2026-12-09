@@ -114,6 +114,29 @@ impl Database {
         let _ = conn.execute("ALTER TABLE boards ADD COLUMN timer_is_running INTEGER NOT NULL DEFAULT 0", []);
         let _ = conn.execute("ALTER TABLE boards ADD COLUMN timer_ends_at INTEGER", []);
 
+        // Correção de dados: cards que ficaram aninhados em dois níveis (A -> B -> C)
+        // sobem para o card raiz, pois a interface só exibe um nível de agrupamento.
+        // Passadas limitadas: o código antigo permitia ciclos (A dentro de B e B dentro de A).
+        for _ in 0..10 {
+            let fixed = conn.execute(
+                "UPDATE cards SET parent_card_id = (
+                    SELECT p.parent_card_id FROM cards p WHERE p.id = cards.parent_card_id
+                 )
+                 WHERE parent_card_id IN (SELECT id FROM cards WHERE parent_card_id IS NOT NULL)",
+                [],
+            )?;
+            if fixed == 0 {
+                break;
+            }
+        }
+        // O que ainda sobrar aninhado (ciclos, auto-referência) volta a ser card solto
+        conn.execute("UPDATE cards SET parent_card_id = NULL WHERE parent_card_id = id", [])?;
+        conn.execute(
+            "UPDATE cards SET parent_card_id = NULL
+             WHERE parent_card_id IN (SELECT id FROM cards WHERE parent_card_id IS NOT NULL)",
+            [],
+        )?;
+
         Ok(())
     }
 
@@ -286,22 +309,35 @@ impl Database {
         let mut conn = self.conn.lock().unwrap();
         let tx = conn.transaction()?;
 
-        // Obter column_id do card pai
-        let parent_col_id: String = tx.query_row(
-            "SELECT column_id FROM cards WHERE id = ?1",
+        // O agrupamento tem um nível só: se o alvo já é filho de outro card,
+        // o novo membro entra no grupo do card raiz.
+        let (target_id, parent_col_id): (String, String) = tx.query_row(
+            "SELECT COALESCE(parent_card_id, id), column_id FROM cards WHERE id = ?1",
             params![parent_card_id],
-            |row| row.get(0),
+            |row| Ok((row.get(0)?, row.get(1)?)),
         )?;
 
         for child_id in child_card_ids {
+            // Soltar um card sobre ele mesmo (ou sobre um filho dele) não faz nada
+            if child_id == &target_id {
+                continue;
+            }
             // Só agrupa se o card filho pertencer estritamente à mesma coluna do card pai
             // e NUNCA altera o column_id original do card
-            tx.execute(
-                "UPDATE cards 
+            let moved = tx.execute(
+                "UPDATE cards
                  SET parent_card_id = ?1
                  WHERE id = ?2 AND column_id = ?3",
-                params![parent_card_id, child_id, parent_col_id],
+                params![target_id, child_id, parent_col_id],
             )?;
+            // Se o card arrastado era pai de um grupo, os filhos dele vão junto
+            // (senão ficariam a dois níveis de profundidade e sumiriam da tela)
+            if moved > 0 {
+                tx.execute(
+                    "UPDATE cards SET parent_card_id = ?1 WHERE parent_card_id = ?2",
+                    params![target_id, child_id],
+                )?;
+            }
         }
         tx.commit()?;
         Ok(())
@@ -839,6 +875,57 @@ mod tests {
         let ungrouped = cards.iter().find(|c| c.id == "child_col1").unwrap();
         assert_eq!(ungrouped.parent_card_id, None);
         assert_eq!(&ungrouped.column_id, col1_id);
+    }
+
+    #[test]
+    fn test_grouping_a_group_onto_another_card_keeps_one_level() {
+        let db = create_test_db();
+        let board_id = "test_board_nested";
+        let board = Board {
+            id: board_id.to_string(),
+            title: "Nested Grouping".to_string(),
+            phase: BoardPhase::Grouping,
+            facilitator_token: "token123".to_string(),
+            max_votes_per_user: 5,
+            timer_seconds_remaining: 300,
+            timer_is_running: false,
+            timer_ends_at: None,
+            created_at: 1000,
+        };
+        db.create_board(&board, &[("Went Well", "#10B981")]).unwrap();
+        let col_id = db.get_columns(board_id).unwrap()[0].id.clone();
+
+        for (i, id) in ["A", "B", "C"].iter().enumerate() {
+            db.create_card(&Card {
+                id: id.to_string(),
+                column_id: col_id.clone(),
+                board_id: board_id.to_string(),
+                content: id.to_string(),
+                author_session_hash: "user".to_string(),
+                parent_card_id: None,
+                is_masked: false,
+                is_ai_generated: false,
+                vote_count: 0,
+                reactions: Vec::new(),
+                created_at: 1000 + i as i64,
+            })
+            .unwrap();
+        }
+        let parent_of = |db: &Database, id: &str| {
+            db.get_cards(board_id).unwrap().into_iter().find(|c| c.id == id).unwrap().parent_card_id
+        };
+
+        // A agrupado em B; depois o grupo AB é solto sobre C
+        db.group_cards("B", &["A".to_string()]).unwrap();
+        db.group_cards("C", &["B".to_string()]).unwrap();
+        assert_eq!(parent_of(&db, "A"), Some("C".to_string()), "A deve ir junto para o grupo de C");
+        assert_eq!(parent_of(&db, "B"), Some("C".to_string()));
+        assert_eq!(parent_of(&db, "C"), None);
+
+        // Soltar o grupo sobre um de seus próprios filhos não cria ciclo
+        db.group_cards("A", &["C".to_string()]).unwrap();
+        assert_eq!(parent_of(&db, "C"), None);
+        assert_eq!(parent_of(&db, "A"), Some("C".to_string()));
     }
 
     #[test]
