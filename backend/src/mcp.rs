@@ -10,7 +10,7 @@ use tracing::info;
 use crate::{
     db::chrono_or_now,
     fsm::FsmGuard,
-    models::{ActionItem, BoardPhase, Card},
+    models::{hide_vote_counts_during_voting, ActionItem, BoardPhase, Card},
     state::AppState,
     ws::broadcast_sync_to_room,
 };
@@ -255,6 +255,7 @@ async fn read_resource(state: &AppState, headers: &HeaderMap, uri: &str) -> Resu
                     card.is_masked = true;
                 }
             }
+            hide_vote_counts_during_voting(board.phase, &mut cards);
 
             // O sumário de segurança só é visível ao facilitador durante a fase SAFETY_CHECK
             let safety = if is_facilitator || board.phase != BoardPhase::SafetyCheck {
@@ -290,7 +291,8 @@ async fn read_resource(state: &AppState, headers: &HeaderMap, uri: &str) -> Resu
                 None
             };
 
-            let cards = state.db.get_cards(board_id).unwrap_or_default();
+            let mut cards = state.db.get_cards(board_id).unwrap_or_default();
+            hide_vote_counts_during_voting(board.phase, &mut cards);
             let mut top_cards = cards.clone();
             top_cards.sort_by(|a, b| b.vote_count.cmp(&a.vote_count));
             top_cards.truncate(5);

@@ -233,7 +233,8 @@ async fn export_board_handler(
         .ok_or_else(|| (StatusCode::NOT_FOUND, "Board not found".to_string()))?;
 
     let columns = state.db.get_columns(&board_id).unwrap_or_default();
-    let cards = state.db.get_cards(&board_id).unwrap_or_default();
+    let mut cards = state.db.get_cards(&board_id).unwrap_or_default();
+    models::hide_vote_counts_during_voting(board.phase, &mut cards);
     let actions = state.db.get_action_items(&board_id).unwrap_or_default();
     let safety = state.db.get_safety_summary(&board_id).ok();
 
